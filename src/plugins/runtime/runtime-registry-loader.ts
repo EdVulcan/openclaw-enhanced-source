@@ -5,6 +5,8 @@ import {
   resolveConfiguredChannelPluginIds,
 } from "../channel-plugin-ids.js";
 import { loadOpenClawPlugins } from "../loader.js";
+import { clearPluginDiscoveryCache } from "../discovery.js";
+import { clearPluginManifestRegistryCache } from "../manifest-registry.js";
 import {
   hasExplicitPluginIdScope,
   hasNonEmptyPluginIdScope,
@@ -13,12 +15,21 @@ import {
 import { getActivePluginRegistry } from "../runtime.js";
 import {
   buildPluginRuntimeLoadOptionsFromValues,
+  type PluginRuntimeLoadContextOptions,
   resolvePluginRuntimeLoadContext,
 } from "./load-context.js";
 
 let pluginRegistryLoaded: "none" | "configured-channels" | "channels" | "all" = "none";
 
 export type PluginRegistryScope = "configured-channels" | "channels" | "all";
+
+export type RefreshActivePluginRegistryOptions = PluginRuntimeLoadContextOptions & {
+  onlyPluginIds?: string[];
+  includeSetupOnlyChannelPlugins?: boolean;
+  forceSetupOnlyChannelPlugins?: boolean;
+  requireSetupEntryForSetupOnlyChannelPlugins?: boolean;
+  preferSetupRuntimeForChannelPlugins?: boolean;
+};
 
 function scopeRank(scope: typeof pluginRegistryLoaded): number {
   switch (scope) {
@@ -152,6 +163,33 @@ export function ensurePluginRegistryLoaded(options?: {
   if (!scopedLoad) {
     pluginRegistryLoaded = scope;
   }
+}
+
+export function refreshActivePluginRegistry(
+  options?: RefreshActivePluginRegistryOptions,
+): ReturnType<typeof loadOpenClawPlugins> {
+  const context = resolvePluginRuntimeLoadContext(options);
+  const requestedPluginIds = normalizePluginIdScope(options?.onlyPluginIds);
+
+  clearPluginDiscoveryCache();
+  clearPluginManifestRegistryCache();
+
+  const registry = loadOpenClawPlugins(
+    buildPluginRuntimeLoadOptionsFromValues(context, {
+      cache: false,
+      activate: true,
+      throwOnLoadError: true,
+      ...(hasExplicitPluginIdScope(requestedPluginIds)
+        ? { onlyPluginIds: requestedPluginIds }
+        : {}),
+      includeSetupOnlyChannelPlugins: options?.includeSetupOnlyChannelPlugins,
+      forceSetupOnlyChannelPlugins: options?.forceSetupOnlyChannelPlugins,
+      requireSetupEntryForSetupOnlyChannelPlugins:
+        options?.requireSetupEntryForSetupOnlyChannelPlugins,
+      preferSetupRuntimeForChannelPlugins: options?.preferSetupRuntimeForChannelPlugins,
+    }),
+  );
+  return registry;
 }
 
 export const __testing = {

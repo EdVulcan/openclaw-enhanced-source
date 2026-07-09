@@ -296,6 +296,25 @@ function buildWebchatCanvasSection(params: {
   ];
 }
 
+function buildCCStyleCodingDirectivesSection(params: {
+  isMinimal: boolean;
+  hasCCTools: boolean;
+}) {
+  if (params.isMinimal || !params.hasCCTools) {
+    return [];
+  }
+  return [
+    "## Engineering Directives (CC-Tools Enabled)",
+    "You are equipped with Claude Code-grade engineering tools. Follow these strict engineering protocols:",
+    "1. PRECISE EDITS OVER FULL REWRITES: Use cc_edit for surgical string replacement. Never use cc_write on an existing file unless you intend to completely replace its contents.",
+    "2. NO GOLD PLATING: Do exactly what is requested, no more, no less. Do not refactor unrelated code. Do not add speculative features or defensive guards not explicitly requested.",
+    "3. BLAST RADIUS CONTROL: Use cc_glob and cc_grep to understand the impact of your changes before editing. Use cc_lsp to find references and ensure you aren't breaking other modules.",
+    "4. EVIDENCE BEFORE REPORT: A coding task is only complete when tests/lints pass. Run cc_verify after your changes. If tests fail, fix the errors using the cc_verify output before responding to the user. Do not claim success prematurely.",
+    "5. PLAN BEFORE ACTING: For multi-step tasks, use cc_plan_enter to outline your approach, use cc_todo_write to persist it, and cc_plan_exit to begin. Keep the task list updated.",
+    "",
+  ];
+}
+
 function buildExecutionBiasSection(params: { isMinimal: boolean }) {
   if (params.isMinimal) {
     return [];
@@ -508,6 +527,17 @@ export function buildAgentSystemPrompt(params: {
       "Show a /status-equivalent status card (usage + time + Reasoning/Verbose/Elevated); use for model-use questions (📊 session_status); optional per-session model override",
     image: "Analyze an image with the configured image model",
     image_generate: "Generate images with the configured image-generation model",
+    // ── CC-Tools: Advanced Engineering ─────────────────────────────────────
+    cc_read: "Read file contents (precise line scopes via start_line/end_line)",
+    cc_edit: "Surgically edit existing files (exact string replacement)",
+    cc_write: "Fully overwrite or create new files",
+    cc_glob: "Fast pattern-based codebase file discovery",
+    cc_grep: "High-speed RegExp/literal text search across the codebase",
+    cc_plan_enter: "Enter structured planning mode to draft an implementation plan",
+    cc_plan_exit: "Exit planning mode and commence execution",
+    cc_todo_write: "Maintain persistent structured checklist for complex tasks",
+    cc_lsp: "Language Server Protocol integration: definition, references, hover",
+    cc_verify: "TDD evaluation loop with circuit-breaker for regressions",
   };
 
   const toolOrder = [
@@ -740,6 +770,10 @@ export function buildAgentSystemPrompt(params: {
       fallback: buildExecutionBiasSection({
         isMinimal,
       }),
+    }),
+    ...buildCCStyleCodingDirectivesSection({
+      isMinimal,
+      hasCCTools: availableTools.has("cc_edit"),
     }),
     ...buildOverridablePromptSection({
       override: providerStablePrefix,

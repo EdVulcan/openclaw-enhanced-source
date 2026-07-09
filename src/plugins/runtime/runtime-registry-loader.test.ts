@@ -4,6 +4,9 @@ import { createEmptyPluginRegistry } from "../registry.js";
 const mocks = vi.hoisted(() => ({
   loadOpenClawPlugins: vi.fn<typeof import("../loader.js").loadOpenClawPlugins>(),
   getActivePluginRegistry: vi.fn<typeof import("../runtime.js").getActivePluginRegistry>(),
+  clearPluginDiscoveryCache: vi.fn<typeof import("../discovery.js").clearPluginDiscoveryCache>(),
+  clearPluginManifestRegistryCache:
+    vi.fn<typeof import("../manifest-registry.js").clearPluginManifestRegistryCache>(),
   resolveConfiguredChannelPluginIds:
     vi.fn<typeof import("../channel-plugin-ids.js").resolveConfiguredChannelPluginIds>(),
   resolveChannelPluginIds:
@@ -19,11 +22,24 @@ const mocks = vi.hoisted(() => ({
 }));
 
 let ensurePluginRegistryLoaded: typeof import("./runtime-registry-loader.js").ensurePluginRegistryLoaded;
+let refreshActivePluginRegistry: typeof import("./runtime-registry-loader.js").refreshActivePluginRegistry;
 let resetPluginRegistryLoadedForTests: typeof import("./runtime-registry-loader.js").__testing.resetPluginRegistryLoadedForTests;
 
 vi.mock("../loader.js", () => ({
   loadOpenClawPlugins: (...args: Parameters<typeof mocks.loadOpenClawPlugins>) =>
     mocks.loadOpenClawPlugins(...args),
+}));
+
+vi.mock("../discovery.js", () => ({
+  clearPluginDiscoveryCache: (
+    ...args: Parameters<typeof mocks.clearPluginDiscoveryCache>
+  ) => mocks.clearPluginDiscoveryCache(...args),
+}));
+
+vi.mock("../manifest-registry.js", () => ({
+  clearPluginManifestRegistryCache: (
+    ...args: Parameters<typeof mocks.clearPluginManifestRegistryCache>
+  ) => mocks.clearPluginManifestRegistryCache(...args),
 }));
 
 vi.mock("../runtime.js", () => ({
@@ -56,12 +72,15 @@ describe("ensurePluginRegistryLoaded", () => {
   beforeAll(async () => {
     const mod = await import("./runtime-registry-loader.js");
     ensurePluginRegistryLoaded = mod.ensurePluginRegistryLoaded;
+    refreshActivePluginRegistry = mod.refreshActivePluginRegistry;
     resetPluginRegistryLoadedForTests = () => mod.__testing.resetPluginRegistryLoadedForTests();
   });
 
   beforeEach(() => {
     mocks.loadOpenClawPlugins.mockReset();
     mocks.getActivePluginRegistry.mockReset();
+    mocks.clearPluginDiscoveryCache.mockReset();
+    mocks.clearPluginManifestRegistryCache.mockReset();
     mocks.resolveConfiguredChannelPluginIds.mockReset();
     mocks.resolveChannelPluginIds.mockReset();
     mocks.applyPluginAutoEnable.mockReset();
@@ -254,5 +273,28 @@ describe("ensurePluginRegistryLoaded", () => {
     expect(
       (mocks.loadOpenClawPlugins.mock.calls[0]?.[0] as { onlyPluginIds?: string[] }).onlyPluginIds,
     ).toBeUndefined();
+  });
+
+  it("refreshes the active plugin runtime with fresh discovery and manifest state", () => {
+    const registry = createEmptyPluginRegistry();
+    mocks.loadOpenClawPlugins.mockReturnValue(registry);
+
+    const result = refreshActivePluginRegistry({
+      config: {} as never,
+      onlyPluginIds: ["demo"],
+    });
+
+    expect(result).toBe(registry);
+    expect(mocks.clearPluginDiscoveryCache).toHaveBeenCalledTimes(1);
+    expect(mocks.clearPluginManifestRegistryCache).toHaveBeenCalledTimes(1);
+    expect(mocks.loadOpenClawPlugins).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cache: false,
+        activate: true,
+        throwOnLoadError: true,
+        onlyPluginIds: ["demo"],
+        workspaceDir: "/resolved-workspace",
+      }),
+    );
   });
 });

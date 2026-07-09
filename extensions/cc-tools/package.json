@@ -1,0 +1,27 @@
+{
+  "name": "@openclaw/cc-tools",
+  "version": "2026.4.23",
+  "private": true,
+  "description": "Claude Code-grade engineering tools for OpenClaw: LSP, precise file editing, codebase search, and TDD verification.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "vscode-jsonrpc": "^8.2.1",
+    "vscode-languageserver-types": "^3.17.5",
+    "typebox": "1.1.28"
+  },
+  "devDependencies": {
+    "@openclaw/plugin-sdk": "workspace:*",
+    "@types/node": "*"
+  },
+  "openclaw": {
+    "bundle": {
+      "stageRuntimeDependencies": true
+    },
+    "extensions": [
+      "./src/index.ts"
+    ]
+  }
+}

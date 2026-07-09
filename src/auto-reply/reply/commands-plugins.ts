@@ -20,6 +20,7 @@ import { installPluginFromClawHub } from "../../plugins/clawhub.js";
 import { installPluginFromNpmSpec, installPluginFromPath } from "../../plugins/install.js";
 import { clearPluginManifestRegistryCache } from "../../plugins/manifest-registry.js";
 import type { PluginRecord } from "../../plugins/registry.js";
+import { refreshActivePluginRegistry } from "../../plugins/runtime/runtime-registry-loader.js";
 import {
   buildAllPluginInspectReports,
   buildPluginDiagnosticsReport,
@@ -112,12 +113,12 @@ function formatPluginLabel(plugin: PluginRecord): string {
 
 function formatPluginsList(report: PluginStatusReport): string {
   if (report.plugins.length === 0) {
-    return `🔌 No plugins found for workspace ${report.workspaceDir ?? "(unknown workspace)"}.`;
+    return `No plugins found for workspace ${report.workspaceDir ?? "(unknown workspace)"}.`;
   }
 
   const loaded = report.plugins.filter((plugin) => plugin.status === "loaded").length;
   const lines = [
-    `🔌 Plugins (${loaded}/${report.plugins.length} loaded)`,
+    `Plugins (${loaded}/${report.plugins.length} loaded)`,
     ...report.plugins.map((plugin) => {
       const format = plugin.bundleFormat
         ? `${plugin.format ?? "openclaw"}/${plugin.bundleFormat}`
@@ -159,7 +160,27 @@ function looksLikeLocalPluginInstallSpec(raw: string): boolean {
 async function installPluginFromPluginsCommand(params: {
   raw: string;
   config: OpenClawConfig;
-}): Promise<{ ok: true; pluginId: string } | { ok: false; error: string }> {
+  workspaceDir: string;
+}): Promise<
+  | { ok: true; pluginId: string; refreshed: boolean; refreshError?: string }
+  | { ok: false; error: string }
+> {
+  const refreshRuntime = (nextConfig: OpenClawConfig) => {
+    try {
+      refreshActivePluginRegistry({
+        config: nextConfig,
+        activationSourceConfig: nextConfig,
+        workspaceDir: params.workspaceDir,
+      });
+      return { refreshed: true as const };
+    } catch (err: unknown) {
+      return {
+        refreshed: false as const,
+        refreshError: err instanceof Error ? err.message : String(err),
+      };
+    }
+  };
+
   const fileSpec = resolveFileNpmSpecToLocalPath(params.raw);
   if (fileSpec && !fileSpec.ok) {
     return { ok: false, error: fileSpec.error };
@@ -177,7 +198,7 @@ async function installPluginFromPluginsCommand(params: {
     }
     clearPluginManifestRegistryCache();
     const source: "archive" | "path" = resolveArchiveKind(resolved) ? "archive" : "path";
-    await persistPluginInstall({
+    const nextConfig = await persistPluginInstall({
       config: params.config,
       pluginId: result.pluginId,
       install: {
@@ -187,7 +208,7 @@ async function installPluginFromPluginsCommand(params: {
         version: result.version,
       },
     });
-    return { ok: true, pluginId: result.pluginId };
+    return { ok: true, pluginId: result.pluginId, ...refreshRuntime(nextConfig) };
   }
 
   if (looksLikeLocalPluginInstallSpec(params.raw)) {
@@ -204,7 +225,7 @@ async function installPluginFromPluginsCommand(params: {
       return { ok: false, error: result.error };
     }
     clearPluginManifestRegistryCache();
-    await persistPluginInstall({
+    const nextConfig = await persistPluginInstall({
       config: params.config,
       pluginId: result.pluginId,
       install: {
@@ -220,7 +241,7 @@ async function installPluginFromPluginsCommand(params: {
         clawhubChannel: result.clawhub.clawhubChannel,
       },
     });
-    return { ok: true, pluginId: result.pluginId };
+    return { ok: true, pluginId: result.pluginId, ...refreshRuntime(nextConfig) };
   }
 
   const preferredClawHubSpec = buildPreferredClawHubSpec(params.raw);
@@ -231,7 +252,7 @@ async function installPluginFromPluginsCommand(params: {
     });
     if (clawhubResult.ok) {
       clearPluginManifestRegistryCache();
-      await persistPluginInstall({
+      const nextConfig = await persistPluginInstall({
         config: params.config,
         pluginId: clawhubResult.pluginId,
         install: {
@@ -247,7 +268,7 @@ async function installPluginFromPluginsCommand(params: {
           clawhubChannel: clawhubResult.clawhub.clawhubChannel,
         },
       });
-      return { ok: true, pluginId: clawhubResult.pluginId };
+      return { ok: true, pluginId: clawhubResult.pluginId, ...refreshRuntime(nextConfig) };
     }
     if (decidePreferredClawHubFallback(clawhubResult) !== "fallback_to_npm") {
       return { ok: false, error: clawhubResult.error };
@@ -268,12 +289,12 @@ async function installPluginFromPluginsCommand(params: {
     version: result.version,
     resolution: result.npmResolution,
   });
-  await persistPluginInstall({
+  const nextConfig = await persistPluginInstall({
     config: params.config,
     pluginId: result.pluginId,
     install: installRecord,
   });
-  return { ok: true, pluginId: result.pluginId };
+  return { ok: true, pluginId: result.pluginId, ...refreshRuntime(nextConfig) };
 }
 
 async function loadPluginCommandState(
@@ -355,14 +376,14 @@ export const handlePluginsCommand: CommandHandler = async (params, allowTextComm
   if (pluginsCommand.action === "error") {
     return {
       shouldContinue: false,
-      reply: { text: `⚠️ ${pluginsCommand.message}` },
+      reply: { text: `Error: ${pluginsCommand.message}` },
     };
   }
 
   const missingAdminScope = requireGatewayClientScopeForInternalChannel(params, {
     label: "/plugins write",
     allowedScopes: ["operator.admin"],
-    missingText: "❌ /plugins install|enable|disable requires operator.admin for gateway clients.",
+    missingText: "/plugins install|enable|disable requires operator.admin for gateway clients.",
   });
   if (missingAdminScope) {
     return missingAdminScope;
@@ -373,23 +394,26 @@ export const handlePluginsCommand: CommandHandler = async (params, allowTextComm
     if (!loadedConfig.ok) {
       return {
         shouldContinue: false,
-        reply: { text: `⚠️ ${loadedConfig.error}` },
+        reply: { text: `Error: ${loadedConfig.error}` },
       };
     }
     const installed = await installPluginFromPluginsCommand({
       raw: pluginsCommand.spec,
       config: loadedConfig.config,
+      workspaceDir: params.workspaceDir,
     });
     if (!installed.ok) {
       return {
         shouldContinue: false,
-        reply: { text: `⚠️ ${installed.error}` },
+        reply: { text: `Error: ${installed.error}` },
       };
     }
     return {
       shouldContinue: false,
       reply: {
-        text: `🔌 Installed plugin "${installed.pluginId}". Restart the gateway to load plugins.`,
+        text: installed.refreshed
+          ? `Installed plugin "${installed.pluginId}" and refreshed the live plugin runtime.`
+          : `Installed plugin "${installed.pluginId}", but the live plugin runtime could not be refreshed.\nRestart the gateway to load plugins.\n\nRefresh error: ${installed.refreshError ?? "unknown error"}`,
       },
     };
   }
@@ -400,7 +424,7 @@ export const handlePluginsCommand: CommandHandler = async (params, allowTextComm
   if (!loaded.ok) {
     return {
       shouldContinue: false,
-      reply: { text: `⚠️ ${loaded.error}` },
+      reply: { text: `Error: ${loaded.error}` },
     };
   }
 
@@ -422,7 +446,7 @@ export const handlePluginsCommand: CommandHandler = async (params, allowTextComm
       return {
         shouldContinue: false,
         reply: {
-          text: renderJsonBlock("🔌 Plugins", buildAllPluginInspectJson(loaded)),
+          text: renderJsonBlock("Plugins", buildAllPluginInspectJson(loaded)),
         },
       };
     }
@@ -434,13 +458,13 @@ export const handlePluginsCommand: CommandHandler = async (params, allowTextComm
     if (!payload) {
       return {
         shouldContinue: false,
-        reply: { text: `🔌 No plugin named "${pluginsCommand.name}" found.` },
+        reply: { text: `No plugin named "${pluginsCommand.name}" found.` },
       };
     }
     return {
       shouldContinue: false,
       reply: {
-        text: renderJsonBlock(`🔌 Plugin "${payload.inspect.plugin.id}"`, {
+        text: renderJsonBlock(`Plugin "${payload.inspect.plugin.id}"`, {
           ...payload.inspect,
           compatibilityWarnings: payload.compatibilityWarnings,
           install: payload.install,
@@ -453,7 +477,7 @@ export const handlePluginsCommand: CommandHandler = async (params, allowTextComm
   if (!plugin) {
     return {
       shouldContinue: false,
-      reply: { text: `🔌 No plugin named "${pluginsCommand.name}" found.` },
+      reply: { text: `No plugin named "${pluginsCommand.name}" found.` },
     };
   }
 
@@ -468,16 +492,28 @@ export const handlePluginsCommand: CommandHandler = async (params, allowTextComm
     return {
       shouldContinue: false,
       reply: {
-        text: `⚠️ Config invalid after /plugins ${pluginsCommand.action} (${issue.path}: ${issue.message}).`,
+        text: `Error: config invalid after /plugins ${pluginsCommand.action} (${issue.path}: ${issue.message}).`,
       },
     };
   }
   await writeConfigFile(validated.config);
+  let refreshError: string | null = null;
+  try {
+    refreshActivePluginRegistry({
+      config: validated.config,
+      activationSourceConfig: validated.config,
+      workspaceDir: params.workspaceDir,
+    });
+  } catch (err: unknown) {
+    refreshError = err instanceof Error ? err.message : String(err);
+  }
 
   return {
     shouldContinue: false,
     reply: {
-      text: `🔌 Plugin "${plugin.id}" ${pluginsCommand.action}d in ${loaded.path}. Restart the gateway to apply.`,
+      text: refreshError
+        ? `Plugin "${plugin.id}" ${pluginsCommand.action}d in ${loaded.path}, but the live plugin runtime could not be refreshed.\nRestart the gateway to apply.\n\nRefresh error: ${refreshError}`
+        : `Plugin "${plugin.id}" ${pluginsCommand.action}d in ${loaded.path} and applied to the live plugin runtime.`,
     },
   };
 };

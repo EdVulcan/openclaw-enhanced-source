@@ -92,9 +92,10 @@ for (const key of ${JSON.stringify(params.clearEnv)}) {
   delete env[key];
 }
 
-const child = spawn("npx", ["@zed-industries/codex-acp@^0.11.1"], {
+const child = spawn(process.platform === "win32" ? "npx.cmd" : "npx", ["@zed-industries/codex-acp@^0.11.1"], {
   stdio: "inherit",
   env,
+  shell: true,
 });
 
 child.on("exit", (code, signal) => {
@@ -112,6 +113,10 @@ child.on("error", (error) => {
 `;
   await fs.writeFile(params.wrapperPath, content, { mode: 0o700 });
   await fs.chmod(params.wrapperPath, 0o700);
+
+  if (process.platform === "win32") {
+    return `node ${JSON.stringify(params.wrapperPath)}`;
+  }
   return shellArg(params.wrapperPath);
 }
 

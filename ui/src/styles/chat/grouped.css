@@ -138,8 +138,8 @@
 .chat-avatar {
   width: 36px;
   height: 36px;
-  border-radius: var(--radius-md);
-  background: var(--panel-strong);
+  border-radius: 10px;
+  background: var(--bg-elevated);
   display: grid;
   place-items: center;
   font-weight: 600;
@@ -147,7 +147,9 @@
   flex-shrink: 0;
   align-self: flex-end;
   margin-bottom: 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-sm);
+  transition: all var(--duration-normal) var(--ease-out);
 }
 
 .chat-avatar.user {
@@ -182,18 +184,17 @@ img.chat-avatar {
 .chat-bubble {
   position: relative;
   display: block;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--card);
-  border-radius: var(--radius-lg);
-  padding: 10px 14px;
-  box-shadow: none;
-  transition:
-    background var(--duration-fast) ease-out,
-    border-color var(--duration-fast) ease-out;
+  border-radius: 18px;
+  padding: 12px 18px;
+  box-shadow: var(--shadow-sm);
+  transition: all var(--duration-normal) var(--ease-out);
   width: auto;
   max-width: 100%;
   box-sizing: border-box;
   word-wrap: break-word;
+  line-height: 1.6;
 }
 
 .chat-bubble.has-copy {
@@ -298,18 +299,22 @@ img.chat-avatar {
 }
 
 .chat-bubble:hover {
-  background: var(--bg-hover);
+  border-color: var(--border-hover);
+  box-shadow: var(--shadow-md);
 }
 
 /* User bubbles have different styling */
 .chat-group.user .chat-bubble {
-  background: var(--accent-subtle);
+  background: var(--accent);
+  color: var(--primary-foreground);
   border-color: transparent;
+  box-shadow: 0 4px 12px var(--accent-subtle);
 }
 
 :root[data-theme-mode="light"] .chat-group.user .chat-bubble {
-  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
-  background: var(--accent-subtle);
+  background: var(--primary);
+  color: #fff;
+  border-color: transparent;
 }
 
 .chat-group.user .chat-bubble:hover {

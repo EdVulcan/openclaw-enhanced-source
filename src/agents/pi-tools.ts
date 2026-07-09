@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { createCodingTools, createReadTool } from "@mariozechner/pi-coding-agent";
 import type { ModelCompatConfig } from "../config/types.models.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
@@ -69,9 +71,121 @@ import {
 } from "./tool-policy.js";
 import { resolveWorkspaceRoot } from "./workspace-dir.js";
 
+import { createCCTools } from "../../extensions/cc-tools/src/index.js";
+import type {
+  CCFileBridge,
+  CCVerifyCommand,
+  CCVerifyCommandResult,
+} from "../../extensions/cc-tools/src/types.js";
+
+// ── cc-tools loader ──────────────────────────────────────────────────────────
+/**
+ * Returns true if cc-tools should be loaded for this run.
+ * Defaults to enabled (opt-out via OPENCLAW_CC_TOOLS=false).
+ */
+function isCCToolsEnabled(): boolean {
+  const env = process.env.OPENCLAW_CC_TOOLS?.trim().toLowerCase();
+  // Disabled only when explicitly set to false/0/no/off
+  return env !== "false" && env !== "0" && env !== "no" && env !== "off";
+}
+// ─────────────────────────────────────────────────────────────────────────────
+
 function isOpenAIProvider(provider?: string) {
   const normalized = normalizeOptionalLowercaseString(provider);
   return normalized === "openai" || normalized === "openai-codex";
+}
+
+function resolveWorkspaceRelativePath(absolutePath: string, workspaceRoot: string): string {
+  const resolvedWorkspaceRoot = path.resolve(workspaceRoot);
+  const resolvedPath = path.resolve(absolutePath);
+  const relativePath = path.relative(resolvedWorkspaceRoot, resolvedPath);
+  if (relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
+    throw new Error(
+      `cc-tools path escapes the workspace root: ${resolvedPath} is outside ${resolvedWorkspaceRoot}.`,
+    );
+  }
+  return relativePath;
+}
+
+function createCCFileBridge(params: {
+  workspaceRoot: string;
+  sandboxFsBridge?: SandboxContext["fsBridge"];
+}): CCFileBridge {
+  if (params.sandboxFsBridge) {
+    const sandboxBridge = params.sandboxFsBridge;
+    return {
+      readFile: async (absolutePath, signal) =>
+        await sandboxBridge.readFile({
+          filePath: resolveWorkspaceRelativePath(absolutePath, params.workspaceRoot),
+          signal,
+        }),
+      writeFile: async (absolutePath, content, signal) =>
+        await sandboxBridge.writeFile({
+          filePath: resolveWorkspaceRelativePath(absolutePath, params.workspaceRoot),
+          data: content,
+          mkdir: true,
+          signal,
+        }),
+      mkdirp: async (absolutePath, signal) =>
+        await sandboxBridge.mkdirp({
+          filePath: resolveWorkspaceRelativePath(absolutePath, params.workspaceRoot),
+          signal,
+        }),
+    };
+  }
+
+  return {
+    readFile: async (absolutePath) => await fs.readFile(absolutePath),
+    writeFile: async (absolutePath, content) => {
+      await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+      await fs.writeFile(absolutePath, content);
+    },
+    mkdirp: async (absolutePath) => {
+      await fs.mkdir(absolutePath, { recursive: true });
+    },
+  };
+}
+
+function extractTextContent(result: { content?: Array<{ type: string; text?: string }> }): string {
+  return (result.content ?? [])
+    .filter((entry) => entry.type === "text" && typeof entry.text === "string")
+    .map((entry) => entry.text?.trim() ?? "")
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function createCCVerifyCommand(execTool: AnyAgentTool): CCVerifyCommand {
+  return async ({ command, cwd, timeoutMs, signal }): Promise<CCVerifyCommandResult> => {
+    const result = await execTool.execute(
+      "cc_verify_exec",
+      {
+        command,
+        workdir: cwd,
+        timeout: Math.max(1, Math.ceil(timeoutMs / 1000)),
+      },
+      signal,
+    );
+    const details = (result.details ?? {}) as {
+      status?: string;
+      aggregated?: string;
+      exitCode?: number | null;
+      timedOut?: boolean;
+    };
+    const output =
+      typeof details.aggregated === "string" ? details.aggregated : extractTextContent(result);
+
+    return {
+      status: details.status === "completed" ? "completed" : "failed",
+      output,
+      exitCode:
+        typeof details.exitCode === "number" || details.exitCode === null
+          ? details.exitCode
+          : details.status === "completed"
+            ? 0
+            : 1,
+      timedOut: details.timedOut === true,
+    };
+  };
 }
 
 const MEMORY_FLUSH_ALLOWED_TOOL_NAMES = new Set(["read", "write"]);
@@ -533,6 +647,44 @@ export function createOpenClawCodingTools(options?: {
         }
       : undefined,
   });
+  const ccVerifyExecTool = createLazyExecTool({
+    ...execDefaults,
+    host: options?.exec?.host ?? execConfig.host,
+    security: options?.exec?.security ?? execConfig.security,
+    ask: options?.exec?.ask ?? execConfig.ask,
+    trigger: options?.trigger,
+    node: options?.exec?.node ?? execConfig.node,
+    pathPrepend: options?.exec?.pathPrepend ?? execConfig.pathPrepend,
+    safeBins: options?.exec?.safeBins ?? execConfig.safeBins,
+    strictInlineEval: options?.exec?.strictInlineEval ?? execConfig.strictInlineEval,
+    safeBinTrustedDirs: options?.exec?.safeBinTrustedDirs ?? execConfig.safeBinTrustedDirs,
+    safeBinProfiles: options?.exec?.safeBinProfiles ?? execConfig.safeBinProfiles,
+    agentId,
+    cwd: workspaceRoot,
+    allowBackground: false,
+    scopeKey,
+    sessionKey: options?.sessionKey,
+    messageProvider: options?.messageProvider,
+    currentChannelId: options?.currentChannelId,
+    currentThreadTs: options?.currentThreadTs,
+    accountId: options?.agentAccountId,
+    backgroundMs: options?.exec?.backgroundMs ?? execConfig.backgroundMs,
+    timeoutSec: options?.exec?.timeoutSec ?? execConfig.timeoutSec,
+    approvalRunningNoticeMs:
+      options?.exec?.approvalRunningNoticeMs ?? execConfig.approvalRunningNoticeMs,
+    notifyOnExit: false,
+    notifyOnExitEmptySuccess: false,
+    sandbox: sandbox
+      ? {
+          containerName: sandbox.containerName,
+          workspaceDir: sandbox.workspaceDir,
+          containerWorkdir: sandbox.containerWorkdir,
+          env: sandbox.backend?.env ?? sandbox.docker.env,
+          buildExecSpec: sandbox.backend?.buildExecSpec.bind(sandbox.backend),
+          finalizeExec: sandbox.backend?.finalizeExec?.bind(sandbox.backend),
+        }
+      : undefined,
+  });
   const processTool = createLazyProcessTool({
     cleanupMs: cleanupMsOverride ?? execConfig.cleanupMs,
     scopeKey,
@@ -630,6 +782,20 @@ export function createOpenClawCodingTools(options?: {
       onYield: options?.onYield,
       allowGatewaySubagentBinding: options?.allowGatewaySubagentBinding,
     }),
+    // ── cc-tools: Claude Code-grade engineering tools ─────────────────────
+    ...(isCCToolsEnabled()
+      ? createCCTools({
+          workspaceDir: workspaceRoot,
+          fileBridge: createCCFileBridge({
+            workspaceRoot,
+            sandboxFsBridge,
+          }),
+          sandboxRoot: sandboxRoot ?? undefined,
+          verifyCommand: createCCVerifyCommand(ccVerifyExecTool),
+          enableLSP: process.env.OPENCLAW_CC_TOOLS_LSP !== "false",
+          enableVerify: process.env.OPENCLAW_CC_TOOLS_VERIFY !== "false",
+        }) as unknown as AnyAgentTool[]
+      : []),
   ];
   const toolsForMemoryFlush =
     isMemoryFlushRun && memoryFlushWritePath

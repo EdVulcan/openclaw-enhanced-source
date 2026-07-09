@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenClaw Gateway 架构图</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .container {
+            background: #ffffff;
+            border-radius: 16px;
+            padding: 40px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            max-width: 1000px;
+        }
+        h1 {
+            text-align: center;
+            color: #1a1a2e;
+            margin-bottom: 40px;
+            font-size: 28px;
+        }
+        .diagram {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 60px;
+            position: relative;
+        }
+        .gateway-core {
+            background: linear-gradient(135deg, #4a90d9 0%, #357abd 100%);
+            color: white;
+            padding: 24px 48px;
+            border-radius: 12px;
+            text-align: center;
+            box-shadow: 0 8px 24px rgba(74, 144, 217, 0.4);
+            position: relative;
+            z-index: 2;
+        }
+        .gateway-core h2 {
+            font-size: 22px;
+            margin-bottom: 8px;
+        }
+        .gateway-core p {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+        .client-section {
+            display: flex;
+            gap: 30px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .client {
+            padding: 20px 32px;
+            border-radius: 10px;
+            text-align: center;
+            min-width: 220px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .client:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 20px rgba(0,0,0,0.2);
+        }
+        .client.backend {
+            background: linear-gradient(135deg, #6c757d 0%, #5a6268 100%);
+            color: white;
+        }
+        .client.frontend {
+            background: linear-gradient(135deg, #28a745 0%, #218838 100%);
+            color: white;
+        }
+        .client.tui {
+            background: linear-gradient(135deg, #fd7e14 0%, #e8610d 100%);
+            color: white;
+        }
+        .client h3 {
+            font-size: 16px;
+            margin-bottom: 6px;
+        }
+        .client p {
+            font-size: 12px;
+            opacity: 0.9;
+        }
+        .client .file {
+            font-size: 11px;
+            margin-top: 8px;
+            font-family: 'Courier New', monospace;
+            opacity: 0.8;
+        }
+        .error-section {
+            display: flex;
+            gap: 30px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .error {
+            background: linear-gradient(135deg, #dc3545 0%, #c82333 100%);
+            color: white;
+            padding: 16px 32px;
+            border-radius: 8px;
+            text-align: center;
+            min-width: 200px;
+            box-shadow: 0 4px 12px rgba(220, 53, 69, 0.3);
+        }
+        .error h3 {
+            font-size: 14px;
+            margin-bottom: 4px;
+        }
+        .error p {
+            font-size: 11px;
+            opacity: 0.9;
+            font-family: 'Courier New', monospace;
+        }
+        .legend {
+            display: flex;
+            gap: 24px;
+            flex-wrap: wrap;
+            justify-content: center;
+            margin-top: 30px;
+            padding-top: 20px;
+            border-top: 2px solid #e9ecef;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+        }
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+        }
+        .arrow {
+            position: absolute;
+            width: 2px;
+            height: 40px;
+            background: linear-gradient(to bottom, #6c757d, transparent);
+        }
+        .note {
+            margin-top: 30px;
+            padding: 16px 24px;
+            background: #f8f9fa;
+            border-left: 4px solid #6c757d;
+            border-radius: 4px;
+            font-size: 13px;
+            color: #495057;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🦞 OpenClaw Gateway 架构分析</h1>
+
+        <div class="diagram">
+            <!-- Gateway Core -->
+            <div class="gateway-core">
+                <h2>GatewayCore</h2>
+                <p>WebSocket Server (中央控制平面)</p>
+            </div>
+
+            <!-- Client Types -->
+            <div class="client-section">
+                <div class="client backend">
+                    <h3>GatewayClient</h3>
+                    <p>后端客户端 (Node.js)</p>
+                    <div class="file">src/gateway/client.ts</div>
+                </div>
+
+                <div class="client frontend">
+                    <h3>GatewayBrowserClient</h3>
+                    <p>前端客户端 (Browser)</p>
+                    <div class="file">ui/src/ui/gateway.ts</div>
+                </div>
+
+                <div class="client tui">
+                    <h3>GatewayChatClient</h3>
+                    <p>TUI 客户端 (Terminal)</p>
+                    <div class="file">src/tui/gateway-chat.ts</div>
+                </div>
+            </div>
+
+            <!-- Error Classes -->
+            <div class="error-section">
+                <div class="error">
+                    <h3>GatewayClientRequestError</h3>
+                    <p>src/gateway/client.ts</p>
+                </div>
+                <div class="error">
+                    <h3>GatewayRequestError</h3>
+                    <p>ui/src/ui/gateway.ts</p>
+                </div>
+            </div>
+
+            <!-- Legend -->
+            <div class="legend">
+                <div class="legend-item">
+                    <div class="legend-color" style="background: linear-gradient(135deg, #4a90d9, #357abd);"></div>
+                    <span>Gateway Core</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: linear-gradient(135deg, #6c757d, #5a6268);"></div>
+                    <span>后端客户端</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: linear-gradient(135deg, #28a745, #218838);"></div>
+                    <span>前端客户端</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: linear-gradient(135deg, #fd7e14, #e8610d);"></div>
+                    <span>TUI 客户端</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: linear-gradient(135deg, #dc3545, #c82333);"></div>
+                    <span>错误类</span>
+                </div>
+            </div>
+
+            <!-- Note -->
+            <div class="note">
+                <strong>分析结果：</strong> 未发现继承关系。所有客户端类都独立实现 WebSocket 连接逻辑，没有继承 GatewayClient。
+                <br>GatewayClient 是后端专用，前端使用 GatewayBrowserClient，TUI 使用 GatewayChatClient。
+            </div>
+        </div>
+    </div>
+</body>
+</html>

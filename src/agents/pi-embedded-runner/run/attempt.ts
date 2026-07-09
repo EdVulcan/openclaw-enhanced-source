@@ -189,6 +189,7 @@ import {
   resolveLiveToolResultMaxChars,
   truncateOversizedToolResultsInSessionManager,
 } from "../tool-result-truncation.js";
+import { applyMicrocompact } from "../microcompact.js";
 import {
   logProviderToolSchemaDiagnostics,
   normalizeProviderToolSchemas,
@@ -2104,6 +2105,12 @@ export async function runEmbeddedAttempt(
           if (filteredMessages.length < activeSession.messages.length) {
             activeSession.agent.state.messages = filteredMessages;
           }
+
+          const microcompactResult = applyMicrocompact(activeSession.messages);
+          if (microcompactResult.changed) {
+            activeSession.agent.state.messages = microcompactResult.messages;
+          }
+
           prePromptMessageCount = activeSession.messages.length;
 
           // Detect and load images referenced in the prompt for vision-capable models.

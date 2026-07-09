@@ -12,6 +12,7 @@ const { installPluginFromPathMock, installPluginFromClawHubMock, persistPluginIn
     installPluginFromClawHubMock: vi.fn(),
     persistPluginInstallMock: vi.fn(),
   }));
+const refreshActivePluginRegistryMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../../plugins/install.js", async () => {
   const actual = await vi.importActual<typeof import("../../plugins/install.js")>(
@@ -37,6 +38,10 @@ vi.mock("../../cli/plugins-install-persist.js", () => ({
   persistPluginInstall: persistPluginInstallMock,
 }));
 
+vi.mock("../../plugins/runtime/runtime-registry-loader.js", () => ({
+  refreshActivePluginRegistry: refreshActivePluginRegistryMock,
+}));
+
 const workspaceHarness = createCommandWorkspaceHarness("openclaw-command-plugins-install-");
 
 function buildPluginsParams(commandBodyNormalized: string, workspaceDir: string) {
@@ -52,6 +57,7 @@ describe("handleCommands /plugins install", () => {
     installPluginFromPathMock.mockReset();
     installPluginFromClawHubMock.mockReset();
     persistPluginInstallMock.mockReset();
+    refreshActivePluginRegistryMock.mockReset();
     await workspaceHarness.cleanupWorkspaces();
   });
 
@@ -63,7 +69,7 @@ describe("handleCommands /plugins install", () => {
       version: "0.0.1",
       extensions: ["index.js"],
     });
-    persistPluginInstallMock.mockResolvedValue({});
+    persistPluginInstallMock.mockResolvedValue({ commands: { text: true, plugins: true } });
 
     await withTempHome("openclaw-command-plugins-home-", async () => {
       const workspaceDir = await workspaceHarness.createWorkspace();
@@ -92,6 +98,11 @@ describe("handleCommands /plugins install", () => {
           }),
         }),
       );
+      expect(refreshActivePluginRegistryMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceDir,
+        }),
+      );
     });
   });
 
@@ -114,7 +125,7 @@ describe("handleCommands /plugins install", () => {
         resolvedAt: "2026-03-22T12:00:00.000Z",
       },
     });
-    persistPluginInstallMock.mockResolvedValue({});
+    persistPluginInstallMock.mockResolvedValue({ commands: { text: true, plugins: true } });
 
     await withTempHome("openclaw-command-plugins-home-", async () => {
       const workspaceDir = await workspaceHarness.createWorkspace();
@@ -146,6 +157,11 @@ describe("handleCommands /plugins install", () => {
           }),
         }),
       );
+      expect(refreshActivePluginRegistryMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceDir,
+        }),
+      );
     });
   });
 
@@ -168,7 +184,7 @@ describe("handleCommands /plugins install", () => {
         resolvedAt: "2026-03-23T12:00:00.000Z",
       },
     });
-    persistPluginInstallMock.mockResolvedValue({});
+    persistPluginInstallMock.mockResolvedValue({ commands: { text: true, plugins: true } });
 
     await withTempHome("openclaw-command-plugins-home-", async () => {
       const workspaceDir = await workspaceHarness.createWorkspace();

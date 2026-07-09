@@ -11,6 +11,7 @@ const buildPluginDiagnosticsReportMock = vi.hoisted(() => vi.fn());
 const buildPluginInspectReportMock = vi.hoisted(() => vi.fn());
 const buildAllPluginInspectReportsMock = vi.hoisted(() => vi.fn());
 const formatPluginCompatibilityNoticeMock = vi.hoisted(() => vi.fn(() => "ok"));
+const refreshActivePluginRegistryMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../../cli/npm-resolution.js", () => ({
   buildNpmInstallRecordFields: vi.fn(),
@@ -52,6 +53,10 @@ vi.mock("../../plugins/install.js", () => ({
 
 vi.mock("../../plugins/manifest-registry.js", () => ({
   clearPluginManifestRegistryCache: vi.fn(),
+}));
+
+vi.mock("../../plugins/runtime/runtime-registry-loader.js", () => ({
+  refreshActivePluginRegistry: refreshActivePluginRegistryMock,
 }));
 
 vi.mock("../../plugins/status.js", () => ({
@@ -189,6 +194,32 @@ describe("handlePluginsCommand", () => {
 
     const result = await handlePluginsCommand(params, true);
     expect(result?.reply?.text).toContain("requires operator.admin");
+  });
+
+  it("refreshes the live plugin runtime after enable/disable mutations", async () => {
+    buildPluginDiagnosticsReportMock.mockReturnValue({
+      workspaceDir: "/tmp/plugins-workspace",
+      plugins: [
+        {
+          id: "superpowers",
+          name: "superpowers",
+          status: "disabled",
+          format: "openclaw",
+        },
+      ],
+    });
+
+    const params = buildPluginsParams("/plugins enable superpowers", buildCfg());
+    const result = await handlePluginsCommand(params, true);
+
+    expect(result?.reply?.text).toContain('Plugin "superpowers" enabled');
+    expect(refreshActivePluginRegistryMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: buildCfg(),
+        activationSourceConfig: buildCfg(),
+        workspaceDir: params.workspaceDir,
+      }),
+    );
   });
 
   it("returns an explicit unauthorized reply for native /plugins list", async () => {
